@@ -36,6 +36,12 @@ fn test_insert_and_get_by_field1() {
     let elems = map.get_by_field1(&TestNonPrimitiveType(42));
     assert_eq!(elems.len(), 2);
     assert_eq!(map.len(), 2);
+
+    let keys_field1: Vec<_> = map.keys_field1().collect();
+    assert_eq!(keys_field1, vec![&TestNonPrimitiveType(42)]);
+
+    let keys_field3: Vec<_> = map.keys_field3().collect();
+    assert_eq!(keys_field3, vec![&0, &1]);
 }
 
 #[test]

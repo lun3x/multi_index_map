@@ -362,6 +362,41 @@ pub(crate) fn generate_clears(
     })
 }
 
+// TokenStream representing the keys_ accessor for possible values of this field.
+fn generate_field_key_getter(
+    field_idents: &FieldIdents,
+    field_info: &FieldInfo,
+    ordering: &Ordering,
+    uniqueness: &Uniqueness,
+) -> proc_macro2::TokenStream {
+    let getter_name = format_ident!("keys_{}", &field_idents.name);
+    let index_name = &field_idents.index_name;
+    let field_vis = &field_info.vis;
+    let field_type = &field_info.ty;
+
+    // TokenStream representing the actual type of the iterator
+    let iter_type = match uniqueness {
+        Uniqueness::Unique => match ordering {
+            Ordering::Hashed => quote! {::std::collections::hash_map::Keys<'__mim_iter_lifetime, #field_type, usize>},
+            Ordering::Ordered => quote! {::std::collections::btree_map::Keys<'__mim_iter_lifetime, #field_type, usize>},
+        },
+        Uniqueness::NonUnique => match ordering {
+            Ordering::Hashed => {
+                quote! {::std::collections::hash_map::Keys<'__mim_iter_lifetime, #field_type, ::std::collections::BTreeSet::<usize>>}
+            }
+            Ordering::Ordered => {
+                quote! {::std::collections::btree_map::Keys<'__mim_iter_lifetime, #field_type, ::std::collections::BTreeSet::<usize>>}
+            }
+        },
+    };
+
+    quote! {
+        #field_vis fn #getter_name<'__mim_iter_lifetime>(&'__mim_iter_lifetime self) -> #iter_type {
+            self.#index_name.keys()
+        }
+    }
+}
+
 // TokenStream representing the get_by_ accessor for this field.
 // For non-unique indexes we must go through all matching elements and find their positions,
 //   in order to return a Vec of references to the backing storage.
@@ -901,6 +936,13 @@ pub(crate) fn generate_accessors<'a>(
                 generics,
             );
 
+            let keyer = generate_field_key_getter(
+                idents,
+                &field_info,
+                ordering,
+                uniqueness,
+            );
+
             let iter_getter =
                 generate_field_iter_getter(idents, &field_info, ordering, iter_generics);
 
@@ -918,6 +960,8 @@ pub(crate) fn generate_accessors<'a>(
                 #updater
 
                 #iter_getter
+
+                #keyer
             }
         })
 }
