@@ -89,7 +89,7 @@ fn get_by_borrowed_string() {
         note: "note".to_string(),
     });
 
-    let res = map.get_by_trader_name("John");
+    let res: Vec<&Order> = map.get_by_trader_name("John").collect();
     assert_eq!(res.len(), 1);
     assert_eq!(res.first().unwrap().order_id, 1);
 }
@@ -111,7 +111,7 @@ fn get_mut_by_borrowed_string() {
         note.push_str("-after");
     }
 
-    let res = map.get_by_trader_name("John");
+    let res: Vec<&Order> = map.get_by_trader_name("John").collect();
     assert_eq!(res.len(), 1);
     assert_eq!(res.first().unwrap().note, "before-after");
 }
@@ -186,7 +186,7 @@ fn get_by_borrowed_slice() {
 
     let key: &[u8] = corr.as_ref();
 
-    let res = map.get_by_correlation_id(key);
+    let res: Vec<&Order> = map.get_by_correlation_id(key).collect();
     assert_eq!(res.len(), 1);
     assert_eq!(res.first().unwrap().order_id, 1);
 }

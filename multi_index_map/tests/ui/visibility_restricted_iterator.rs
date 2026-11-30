@@ -16,5 +16,5 @@ mod scope {
 }
 
 fn main() {
-    let _: Option<scope::elements::MultiIndexElementMapIdIter<'_>> = None;
+    let _: Option<scope::elements::MultiIndexElementMapIdIterAll<'_>> = None;
 }

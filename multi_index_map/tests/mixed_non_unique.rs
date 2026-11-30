@@ -22,7 +22,7 @@ fn test_remove_ordered_non_unique_field1_get_ordered_non_unique_field2() {
     });
 
     let a = map.remove_by_field1(&1);
-    let b = map.get_by_field2(&999);
+    let b: Vec<&MultipleOrderedNonUniqueStruct> = map.get_by_field2(&999).collect();
 
     assert_eq!(a.len(), 1);
     assert_eq!(b.len(), 1);
@@ -42,8 +42,8 @@ fn test_remove_ordered_non_unique_field2_get_ordered_non_unique_field1() {
     });
 
     let a = map.remove_by_field2(&999);
-    let b = map.get_by_field1(&1);
-    let c = map.get_by_field1(&2);
+    let b: Vec<&MultipleOrderedNonUniqueStruct> = map.get_by_field1(&1).collect();
+    let c: Vec<&MultipleOrderedNonUniqueStruct> = map.get_by_field1(&2).collect();
 
     assert_eq!(a.len(), 2);
     assert_eq!(b.len(), 0);
@@ -72,7 +72,7 @@ fn test_remove_hashed_non_unique_field1_get_ordered_non_unique_field2() {
     });
 
     let a = map.remove_by_field1(&1);
-    let b = map.get_by_field2(&999);
+    let b: Vec<&OrderedNonUniqueAndHashedNonUniqueStruct> = map.get_by_field2(&999).collect();
 
     assert_eq!(a.len(), 1);
     assert_eq!(b.len(), 1);
@@ -92,8 +92,8 @@ fn test_remove_ordered_non_unique_field2_get_hashed_non_unique_field1() {
     });
 
     let a = map.remove_by_field2(&999);
-    let b = map.get_by_field1(&1);
-    let c = map.get_by_field1(&2);
+    let b: Vec<&OrderedNonUniqueAndHashedNonUniqueStruct> = map.get_by_field1(&1).collect();
+    let c: Vec<&OrderedNonUniqueAndHashedNonUniqueStruct> = map.get_by_field1(&2).collect();
 
     assert_eq!(a.len(), 2);
     assert_eq!(b.len(), 0);
@@ -122,7 +122,7 @@ fn test_remove_hashed_non_unique_field1_get_hashed_non_unique_field2() {
     });
 
     let a = map.remove_by_field1(&1);
-    let b = map.get_by_field2(&999);
+    let b: Vec<&MultipleHashedNonUniqueStruct> = map.get_by_field2(&999).collect();
 
     assert_eq!(a.len(), 1);
     assert_eq!(b.len(), 1);
@@ -142,8 +142,8 @@ fn test_remove_hashed_non_unique_field2_get_hashed_non_unique_field1() {
     });
 
     let a = map.remove_by_field2(&999);
-    let b = map.get_by_field1(&1);
-    let c = map.get_by_field1(&2);
+    let b: Vec<&MultipleHashedNonUniqueStruct> = map.get_by_field1(&1).collect();
+    let c: Vec<&MultipleHashedNonUniqueStruct> = map.get_by_field1(&2).collect();
 
     assert_eq!(a.len(), 2);
     assert_eq!(b.len(), 0);

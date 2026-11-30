@@ -1,15 +1,15 @@
-error[E0603]: struct import `MultiIndexElementMapIdIter` is private
+error[E0603]: struct import `MultiIndexElementMapIdIterAll` is private
   --> tests/ui/visibility_private_iterator.rs:18:29
    |
-18 |     let _: Option<elements::MultiIndexElementMapIdIter<'_>> = None;
-   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^ private struct import
+18 |     let _: Option<elements::MultiIndexElementMapIdIterAll<'_>> = None;
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private struct import
    |
-note: the struct import `MultiIndexElementMapIdIter` is defined here...
+note: the struct import `MultiIndexElementMapIdIterAll` is defined here...
   --> tests/ui/visibility_private_iterator.rs:10:14
    |
 10 |     #[derive(MultiIndexMap, Debug)]
    |              ^^^^^^^^^^^^^
-note: ...and refers to the struct `MultiIndexElementMapIdIter` which is defined here
+note: ...and refers to the struct `MultiIndexElementMapIdIterAll` which is defined here
   --> tests/ui/visibility_private_iterator.rs:10:14
    |
 10 |     #[derive(MultiIndexMap, Debug)]

@@ -74,8 +74,14 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
                 name: field_ident.clone(),
                 index_name: format_ident!("_{field_ident}_index",),
                 cloned_name: format_ident!("{field_ident}_orig",),
-                iter_name: format_ident!(
-                    "{map_name}{}Iter",
+                iter_all_name: format_ident!(
+                    "{map_name}{}IterAll",
+                    field_ident
+                        .to_string()
+                        .to_case(::convert_case::Case::UpperCamel),
+                ),
+                iter_selected_name: format_ident!(
+                    "{map_name}{}IterSelected",
                     field_ident
                         .to_string()
                         .to_case(::convert_case::Case::UpperCamel),
@@ -96,7 +102,7 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
     let element_vis = &input.vis;
     let iterator_exports = indexed_fields.iter().map(|(field, idents, _, _)| {
         let vis = &field.vis;
-        let iter_name = &idents.iter_name;
+        let iter_name = &idents.iter_all_name;
         quote! {
             #[allow(unused_imports)]
             #vis use self::#module_name::#iter_name;
@@ -167,10 +173,14 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         &post_modifies,
         &generics,
         &iter_generics,
+        &extra_attrs,
     );
 
-    let iterators =
-        generators::generate_iterators(&indexed_fields, element_name, &generics, &iter_generics);
+    let iterators_ordering =
+        generators::generate_iterators_for_order(&indexed_fields, element_name, &generics, &iter_generics);
+
+    let iterators_filtering =
+        generators::generate_iterators_for_filtering(&indexed_fields, element_name, &generics, &iter_generics);
 
     let iter_mut = generate_iter_mut(
         &iter_mut_name,
@@ -191,7 +201,8 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         entries_for_insert,
         inserts_for_entries,
         accessors,
-        iterators,
+        iterators_ordering,
+        iterators_filtering,
         clears,
         lookup_table_fields,
         lookup_table_fields_init,

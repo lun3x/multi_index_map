@@ -28,85 +28,85 @@ error[E0616]: field `_ordered_non_unique_index` of struct `MultiIndexElementMap`
 23 |     let _ = &map._ordered_non_unique_index;
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^ private field
 
-error[E0616]: field `_store_ref` of struct `MultiIndexElementMapHashedUniqueIter` is private
+error[E0616]: field `_store_ref` of struct `MultiIndexElementMapHashedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:26:19
    |
 26 |     let _ = &iter._store_ref;
    |                   ^^^^^^^^^^ private field
 
-error[E0616]: field `_iter` of struct `MultiIndexElementMapHashedUniqueIter` is private
+error[E0616]: field `_iter` of struct `MultiIndexElementMapHashedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:27:19
    |
 27 |     let _ = &iter._iter;
    |                   ^^^^^ private field
 
-error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapHashedUniqueIter` is private
+error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapHashedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:28:19
    |
 28 |     let _ = &iter._inner_iter;
    |                   ^^^^^^^^^^^ private field
 
-error[E0616]: field `_store_ref` of struct `MultiIndexElementMapHashedNonUniqueIter` is private
+error[E0616]: field `_store_ref` of struct `MultiIndexElementMapHashedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:31:19
    |
 31 |     let _ = &iter._store_ref;
    |                   ^^^^^^^^^^ private field
 
-error[E0616]: field `_iter` of struct `MultiIndexElementMapHashedNonUniqueIter` is private
+error[E0616]: field `_iter` of struct `MultiIndexElementMapHashedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:32:19
    |
 32 |     let _ = &iter._iter;
    |                   ^^^^^ private field
 
-error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapHashedNonUniqueIter` is private
+error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapHashedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:33:19
    |
 33 |     let _ = &iter._inner_iter;
    |                   ^^^^^^^^^^^ private field
 
-error[E0616]: field `_store_ref` of struct `MultiIndexElementMapOrderedUniqueIter` is private
+error[E0616]: field `_store_ref` of struct `MultiIndexElementMapOrderedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:37:19
    |
 37 |     let _ = &iter._store_ref;
    |                   ^^^^^^^^^^ private field
 
-error[E0616]: field `_iter` of struct `MultiIndexElementMapOrderedUniqueIter` is private
+error[E0616]: field `_iter` of struct `MultiIndexElementMapOrderedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:38:19
    |
 38 |     let _ = &iter._iter;
    |                   ^^^^^ private field
 
-error[E0616]: field `_iter_rev` of struct `MultiIndexElementMapOrderedUniqueIter` is private
+error[E0616]: field `_iter_rev` of struct `MultiIndexElementMapOrderedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:39:19
    |
 39 |     let _ = &iter._iter_rev;
    |                   ^^^^^^^^^ private field
 
-error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapOrderedUniqueIter` is private
+error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapOrderedUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:40:19
    |
 40 |     let _ = &iter._inner_iter;
    |                   ^^^^^^^^^^^ private field
 
-error[E0616]: field `_store_ref` of struct `MultiIndexElementMapOrderedNonUniqueIter` is private
+error[E0616]: field `_store_ref` of struct `MultiIndexElementMapOrderedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:43:19
    |
 43 |     let _ = &iter._store_ref;
    |                   ^^^^^^^^^^ private field
 
-error[E0616]: field `_iter` of struct `MultiIndexElementMapOrderedNonUniqueIter` is private
+error[E0616]: field `_iter` of struct `MultiIndexElementMapOrderedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:44:19
    |
 44 |     let _ = &iter._iter;
    |                   ^^^^^ private field
 
-error[E0616]: field `_iter_rev` of struct `MultiIndexElementMapOrderedNonUniqueIter` is private
+error[E0616]: field `_iter_rev` of struct `MultiIndexElementMapOrderedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:45:19
    |
 45 |     let _ = &iter._iter_rev;
    |                   ^^^^^^^^^ private field
 
-error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapOrderedNonUniqueIter` is private
+error[E0616]: field `_inner_iter` of struct `MultiIndexElementMapOrderedNonUniqueIterAll` is private
   --> tests/ui/visibility_private_storage.rs:46:19
    |
 46 |     let _ = &iter._inner_iter;

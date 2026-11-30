@@ -34,7 +34,7 @@ fn test_non_unique_get_mut() {
         *r *= *r;
     }
 
-    let refs: Vec<&TestElement> = map.get_by_field1(&37);
+    let refs: Vec<&TestElement> = map.get_by_field1(&37).collect();
     for (i, r) in refs.iter().enumerate() {
         assert_eq!(r.field2, (2 * i + 1) * (2 * i + 1));
     }
@@ -63,12 +63,12 @@ fn test_non_unique_iter_mut() {
         *field2 *= *field2;
     }
 
-    let refs: Vec<&TestElement> = map.get_by_field1(&37);
+    let refs: Vec<&TestElement> = map.get_by_field1(&37).collect();
     for (i, r) in refs.iter().enumerate() {
         assert_eq!(r.field2, (2 * i + 1) * (2 * i + 1));
     }
 
-    let refs: Vec<&TestElement> = map.get_by_field1(&42);
+    let refs: Vec<&TestElement> = map.get_by_field1(&42).collect();
     for (i, r) in refs.iter().enumerate() {
         assert_eq!(r.field2, (2 * i) * (2 * i));
     }

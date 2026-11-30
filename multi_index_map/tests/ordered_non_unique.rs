@@ -33,7 +33,7 @@ fn test_insert_and_get_by_field1() {
     };
     map.try_insert(elem2).unwrap_err();
 
-    let elems = map.get_by_field1(&TestNonPrimitiveType(42));
+    let elems: Vec<&TestElement> = map.get_by_field1(&TestNonPrimitiveType(42)).collect();
     assert_eq!(elems.len(), 2);
     assert_eq!(map.len(), 2);
 
@@ -81,7 +81,7 @@ fn test_insert_and_modify_by_field3_and_get_by_field1() {
 
     map.modify_by_field3(&0, |e| e.field1 = TestNonPrimitiveType(43));
 
-    let elems = map.get_by_field1(&TestNonPrimitiveType(42));
+    let elems: Vec<&TestElement> = map.get_by_field1(&TestNonPrimitiveType(42)).collect();
     assert_eq!(elems.len(), 1);
     assert_eq!(map.len(), 2);
 }

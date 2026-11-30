@@ -15,5 +15,5 @@ mod elements {
 }
 
 fn main() {
-    let _: Option<elements::MultiIndexElementMapIdIter<'_>> = None;
+    let _: Option<elements::MultiIndexElementMapIdIterAll<'_>> = None;
 }

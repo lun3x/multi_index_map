@@ -13,7 +13,8 @@ pub(crate) struct FieldIdents {
     pub(crate) name: Ident,
     pub(crate) index_name: Ident,
     pub(crate) cloned_name: Ident,
-    pub(crate) iter_name: Ident,
+    pub(crate) iter_all_name: Ident,
+    pub(crate) iter_selected_name: Ident,
 }
 
 struct FieldInfo<'a> {
@@ -398,8 +399,7 @@ fn generate_field_key_getter(
 }
 
 // TokenStream representing the get_by_ accessor for this field.
-// For non-unique indexes we must go through all matching elements and find their positions,
-//   in order to return a Vec of references to the backing storage.
+// For non-unique indexes we must use an iterator.
 fn generate_field_getter(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
@@ -407,12 +407,15 @@ fn generate_field_getter(
     ordering: &Ordering,
     uniqueness: &Uniqueness,
     generics: &Generics,
+    iter_generics: &Generics,
 ) -> proc_macro2::TokenStream {
     let getter_name = format_ident!("get_by_{}", &field_idents.name);
     let index_name = &field_idents.index_name;
+    let iterator_name = &field_idents.iter_selected_name;
     let field_vis = &field_info.vis;
     let field_type = &field_info.ty;
     let (_, types, _) = generics.split_for_impl();
+    let (_, iter_types, _) = iter_generics.split_for_impl();
 
     let key_bounds = match ordering {
         Ordering::Hashed => quote! {
@@ -434,20 +437,13 @@ fn generate_field_getter(
             }
         },
         Uniqueness::NonUnique => quote! {
-            #field_vis fn #getter_name<__MultiIndexMapKeyType>(&self, key: &__MultiIndexMapKeyType) -> Vec<&#element_name #types>
+            #field_vis fn #getter_name<'__mim_iter_lifetime, __MultiIndexMapKeyType>(&'__mim_iter_lifetime self, key: &__MultiIndexMapKeyType) -> #iterator_name #iter_types
             where
                 #field_type: ::std::borrow::Borrow<__MultiIndexMapKeyType>,
                 #key_bounds,
             {
-                if let Some(idxs) = self.#index_name.get(key) {
-                    let mut elem_refs = Vec::with_capacity(idxs.len());
-                    for idx in idxs {
-                        elem_refs.push(&self._store[*idx])
-                    }
-                    elem_refs
-                } else {
-                    Vec::new()
-                }
+                static EMPTY: &'static ::std::collections::btree_set::BTreeSet<usize> = &::std::collections::btree_set::BTreeSet::new();
+                #iterator_name { _store_ref: &self._store, _iter: self.#index_name.get(key).unwrap_or(EMPTY).iter() }
             }
         },
     }
@@ -793,7 +789,7 @@ fn generate_field_iter_getter(
     iter_generics: &Generics,
 ) -> proc_macro2::TokenStream {
     let iter_getter_name = format_ident!("iter_by_{}", &field_idents.name);
-    let iter_name = &field_idents.iter_name;
+    let iter_name = &field_idents.iter_all_name;
     let index_name = &field_idents.index_name;
     let field_vis = &field_info.vis;
     let (_, iter_types, _) = iter_generics.split_for_impl();
@@ -876,6 +872,7 @@ pub(crate) fn generate_accessors<'a>(
     post_modifies: &'a [proc_macro2::TokenStream],
     generics: &'a Generics,
     iter_generics: &'a Generics,
+    extra_attrs: &'a ExtraAttributes,
 ) -> impl Iterator<Item = proc_macro2::TokenStream> + 'a {
     indexed_fields
         .iter()
@@ -893,6 +890,7 @@ pub(crate) fn generate_accessors<'a>(
                 ordering,
                 uniqueness,
                 generics,
+                iter_generics,
             );
 
             let mut_getter = generate_field_mut_getter(
@@ -968,8 +966,64 @@ pub(crate) fn generate_accessors<'a>(
 
 // For each indexed field generate a TokenStream representing the Iterator over the backing storage
 //   via that field,
+// accessing only the elements that are in a particular index bucket.
+pub(crate) fn generate_iterators_for_filtering<'a>(
+    fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
+    element_name: &'a proc_macro2::Ident,
+    generics: &'a Generics,
+    iter_generics: &'a Generics,
+) -> impl Iterator<Item = proc_macro2::TokenStream> + 'a {
+    let (_, element_types, _) = generics.split_for_impl();
+    let (iter_impls, iter_types, iter_where_clause) = iter_generics.split_for_impl();
+
+    fields.iter().filter_map(move |(f, idents, ordering, uniqueness)| {
+        let field_name = &idents.name;
+        let field_vis = &f.vis;
+        let field_name_string = field_name.to_string();
+        let error_msg = format!(
+            "Internal invariants broken, found empty slice in non_unique index '{field_name_string}'"
+        );
+        let iter_name = &idents.iter_selected_name;
+        let ty = &f.ty;
+
+        match uniqueness {
+            Uniqueness::Unique => return None,
+            Uniqueness::NonUnique => {}
+        }
+
+        let iter_type = quote! {::std::collections::btree_set::Iter<'__mim_iter_lifetime, usize>};
+
+        // TokenStream representing the iterator over each indexed field.
+        // We have a different iterator type for each indexed field. Each one wraps the standard Iterator for
+        //   that lookup table, but adds in:
+        // A reference to the backing store, so we can return references to the elements we are interested in.
+
+        Some(quote! {
+            #field_vis struct #iter_name #iter_impls #iter_where_clause {
+                _store_ref: &'__mim_iter_lifetime ::multi_index_map::slab::Slab<#element_name #element_types>,
+                _iter: #iter_type,
+            }
+
+            impl #iter_impls Iterator for #iter_name #iter_types #iter_where_clause {
+                type Item = &'__mim_iter_lifetime #element_name #element_types;
+                fn next(&mut self) -> Option<Self::Item> {
+                    Some(&self._store_ref[*self._iter.next()?])
+                }
+            }
+
+            impl #iter_impls DoubleEndedIterator for #iter_name #iter_types #iter_where_clause {
+                fn next_back(&mut self) -> Option<Self::Item> {
+                    Some(&self._store_ref[*self._iter.next_back()?])
+                }
+            }
+        })
+    })
+}
+
+// For each indexed field generate a TokenStream representing the Iterator over the backing storage
+//   via that field,
 // such that the elements are accessed in an order defined by the index rather than the backing storage.
-pub(crate) fn generate_iterators<'a>(
+pub(crate) fn generate_iterators_for_order<'a>(
     fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
     element_name: &'a proc_macro2::Ident,
     generics: &'a Generics,
@@ -985,7 +1039,7 @@ pub(crate) fn generate_iterators<'a>(
         let error_msg = format!(
             "Internal invariants broken, found empty slice in non_unique index '{field_name_string}'"
         );
-        let iter_name = &idents.iter_name;
+        let iter_name = &idents.iter_all_name;
         let ty = &f.ty;
 
         // TokenStream representing the actual type of the iterator
@@ -1107,7 +1161,8 @@ pub(crate) fn generate_expanded(
     entries_for_insert: impl Iterator<Item = proc_macro2::TokenStream>,
     inserts_for_entries: impl Iterator<Item = proc_macro2::TokenStream>,
     accessors: impl Iterator<Item = proc_macro2::TokenStream>,
-    iterators: impl Iterator<Item = proc_macro2::TokenStream>,
+    iterators_ordering: impl Iterator<Item = proc_macro2::TokenStream>,
+    iterators_filtering: impl Iterator<Item = proc_macro2::TokenStream>,
     clears: impl Iterator<Item = proc_macro2::TokenStream>,
     lookup_table_fields: impl Iterator<Item = proc_macro2::TokenStream>,
     lookup_table_fields_init: impl Iterator<Item = proc_macro2::TokenStream>,
@@ -1246,7 +1301,8 @@ pub(crate) fn generate_expanded(
             }
         }
 
-        #(#iterators)*
+        #(#iterators_ordering)*
+        #(#iterators_filtering)*
 
     }
 }

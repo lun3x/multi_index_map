@@ -43,8 +43,8 @@ fn non_unique_modify_after_holes() {
         assert_eq!(e.id, i + 2);
     }
 
-    assert!(map.get_by_group(&1).is_empty());
-    let by_two = map.get_by_group(&2);
+    assert!(map.get_by_group(&1).next().is_none());
+    let by_two: Vec<&Entry> = map.get_by_group(&2).collect();
     assert_eq!(by_two.len(), 4);
     for (i, e) in by_two.iter().enumerate() {
         assert_eq!(e.group, 2);
@@ -66,7 +66,7 @@ fn non_unique_update_after_holes() {
         assert_eq!(e.value, (i as i32 + 2) + 10);
     }
 
-    let by_one = map.get_by_group(&1);
+    let by_one: Vec<&Entry> = map.get_by_group(&1).collect();
     assert_eq!(by_one.len(), 4);
     for (i, e) in by_one.iter().enumerate() {
         assert_eq!(e.group, 1);
@@ -89,7 +89,7 @@ fn non_unique_get_mut_after_holes_aliasing_safe() {
         *v += 100;
     }
 
-    let refs = map.get_by_group(&1);
+    let refs: Vec<&Entry> = map.get_by_group(&1).collect();
     assert_eq!(refs.len(), 4);
     for (i, e) in refs.iter().enumerate() {
         assert_eq!(e.id, i + 2);
