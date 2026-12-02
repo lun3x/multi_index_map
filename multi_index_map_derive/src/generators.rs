@@ -3,7 +3,7 @@ use ::syn::{parse_quote, Field, Visibility};
 use proc_macro2::Ident;
 use syn::{Generics, Type};
 
-use crate::index_attributes::{ExtraAttributes, Ordering, Uniqueness};
+use crate::index_attributes::{ExtraAttributes, Ordering, Reality, Uniqueness};
 
 // Struct to store generated identifiers for each field.
 // These are set once during the initial pass over the indexed fields,
@@ -22,6 +22,8 @@ struct FieldInfo<'a> {
     ty: &'a Type,
     str: &'a str,
 }
+
+pub(crate) type IndexedField = (Field, FieldIdents, Ordering, Uniqueness, Reality);
 
 pub(crate) const EXPECT_NAMED_FIELDS: &str =
     "Internal logic broken, all fields should have named identifiers";
@@ -47,7 +49,8 @@ pub(crate) const EXPECT_NAMED_FIELDS: &str =
 //   1) Collect target indices into a Vec<usize> from the index set at the time of
 //      the call (cloning the set for modify_by_ to avoid aliasing with updates).
 //   2) First pass: for each idx, get_mut the element and apply the closures. For
-//      modify_by_ we also run pre/post index maintenance to keep lookup tables
+//      modify_by_ and update_by_ we also run pre/post index maintenance (for
+//      update_by_, only synthetic indexes need it) to keep lookup tables
 //      consistent when indexed fields change.
 //   3) Second pass: collect immutable & references to return. This avoids returning
 //      &mut references from a FnMut closure and prevents the closure from letting
@@ -61,25 +64,27 @@ pub(crate) const EXPECT_NAMED_FIELDS: &str =
 // Each lookup table maps it's index to a position in the backing storage,
 // or multiple positions in the backing storage in the non-unique indexes.
 pub(crate) fn generate_lookup_tables<'a>(
-    fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &'a [IndexedField],
     extra_attrs: &'a ExtraAttributes,
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + 'a {
-    fields.iter().map(|(f, idents, ordering, uniqueness)| {
-        let ty = &f.ty;
-        let index_name = &idents.index_name;
+    fields
+        .iter()
+        .map(|(f, idents, ordering, uniqueness, _reality)| {
+            let ty = &f.ty;
+            let index_name = &idents.index_name;
 
-        let field_type = index_field_type(ty, ordering, uniqueness, extra_attrs);
+            let field_type = index_field_type(ty, *ordering, *uniqueness, extra_attrs);
 
-        quote! {
-            #index_name: #field_type,
-        }
-    })
+            quote! {
+                #index_name: #field_type,
+            }
+        })
 }
 
 fn index_field_type(
     ty: &Type,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     extra_attrs: &ExtraAttributes,
 ) -> ::proc_macro2::TokenStream {
     let hasher = extra_attrs.hasher.clone();
@@ -108,20 +113,22 @@ fn index_field_type(
 // If lookup table data structures support `with_capacity`, change `default()` and `new()` calls to
 //   `with_capacity(n)`
 pub(crate) fn generate_lookup_table_init(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, ordering, _uniqueness)| {
-        let index_name = &idents.index_name;
+    fields
+        .iter()
+        .map(|(_f, idents, ordering, _uniqueness, _reality)| {
+            let index_name = &idents.index_name;
 
-        match ordering {
-            Ordering::Hashed => quote! {
-                #index_name: ::std::collections::HashMap::default(),
-            },
-            Ordering::Ordered => quote! {
-                #index_name: ::std::collections::BTreeMap::new(),
-            },
-        }
-    })
+            match ordering {
+                Ordering::Hashed => quote! {
+                    #index_name: ::std::collections::HashMap::default(),
+                },
+                Ordering::Ordered => quote! {
+                    #index_name: ::std::collections::BTreeMap::new(),
+                },
+            }
+        })
 }
 
 // For each indexed field generate a TokenStream representing reserving capacity in the lookup table.
@@ -129,18 +136,20 @@ pub(crate) fn generate_lookup_table_init(
 // Currently `BTreeMap::extend_reserve()` is nightly-only and uses the trait default implementation, which does nothing.
 // Once this is implemented and stabilized, we will use it here to reserve capacity.
 pub(crate) fn generate_lookup_table_reserve(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, ordering, _uniqueness)| {
-        let index_name = &idents.index_name;
+    fields
+        .iter()
+        .map(|(_f, idents, ordering, _uniqueness, _reality)| {
+            let index_name = &idents.index_name;
 
-        match ordering {
-            Ordering::Hashed => quote! {
-                self.#index_name.reserve(additional);
-            },
-            Ordering::Ordered => quote! {},
-        }
-    })
+            match ordering {
+                Ordering::Hashed => quote! {
+                    self.#index_name.reserve(additional);
+                },
+                Ordering::Ordered => quote! {},
+            }
+        })
 }
 
 // For each indexed field generate a TokenStream representing shrinking the lookup table.
@@ -148,41 +157,46 @@ pub(crate) fn generate_lookup_table_reserve(
 // For consistency, HashMaps are shrunk to the capacity of the backing storage
 // `BTreeMap` does not support shrinking.
 pub(crate) fn generate_lookup_table_shrink(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, ordering, _uniqueness)| {
-        let index_name = &idents.index_name;
+    fields
+        .iter()
+        .map(|(_f, idents, ordering, _uniqueness, _reality)| {
+            let index_name = &idents.index_name;
 
-        match ordering {
-            Ordering::Hashed => quote! {
-                self.#index_name.shrink_to_fit();
-            },
-            Ordering::Ordered => quote! {},
-        }
-    })
+            match ordering {
+                Ordering::Hashed => quote! {
+                    self.#index_name.shrink_to_fit();
+                },
+                Ordering::Ordered => quote! {},
+            }
+        })
 }
 
 // For each indexed field generate a TokenStream representing getting the Entry for that field's lookup table
 pub(crate) fn generate_entries_for_insert(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, ordering, uniqueness)| {
-        let field_name = &idents.name;
+    fields.iter().map(|(_f, idents, ordering, uniqueness, reality)| {
+        let field_value = generate_field_value_clone_access(idents, *reality, &parse_quote!{ elem });
         let index_name = &idents.index_name;
-        let entry_name = format_ident!("{field_name}_entry");
+        let entry_name = {
+            let field_name = &idents.name;
+            format_ident!("{field_name}_entry")
+        };
 
         match uniqueness {
             Uniqueness::Unique => match ordering {
                 Ordering::Hashed => {
                     quote! {
-                        let #entry_name = match self.#index_name.entry(elem.#field_name.clone()) {
+                        let #entry_name = match self.#index_name.entry(#field_value) {
                             ::std::collections::hash_map::Entry::Occupied(_) => return Err(::multi_index_map::UniquenessError(elem)),
                             ::std::collections::hash_map::Entry::Vacant(e) => e,
                         };
                     }
                 }
                 Ordering::Ordered => quote! {
-                    let #entry_name = match self.#index_name.entry(elem.#field_name.clone()) {
+                    let #entry_name = match self.#index_name.entry(#field_value) {
                         ::std::collections::btree_map::Entry::Occupied(_) => return Err(::multi_index_map::UniquenessError(elem)),
                         ::std::collections::btree_map::Entry::Vacant(e) => e,
                     };
@@ -199,24 +213,30 @@ pub(crate) fn generate_entries_for_insert(
 //   whereas non-unique fields require inserting to the container of positions,
 //   creating a new container if necessary.
 pub(crate) fn generate_inserts_for_entries(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, _ordering, uniqueness)| {
-        let field_name = &idents.name;
-        let index_name = &idents.index_name;
-        let entry_name = format_ident!("{field_name}_entry");
+    fields
+        .iter()
+        .map(|(_f, idents, _ordering, uniqueness, reality)| {
+            let field_value =
+                generate_field_value_clone_access(idents, *reality, &parse_quote! { elem });
+            let index_name = &idents.index_name;
+            let entry_name = {
+                let field_name = &idents.name;
+                format_ident!("{field_name}_entry")
+            };
 
-        match uniqueness {
-            Uniqueness::Unique => quote! {
-                #entry_name.insert(idx);
-            },
-            Uniqueness::NonUnique => quote! {
-                self.#index_name.entry(elem.#field_name.clone())
-                    .or_insert(::std::collections::BTreeSet::new())
-                    .insert(idx);
-            },
-        }
-    })
+            match uniqueness {
+                Uniqueness::Unique => quote! {
+                    #entry_name.insert(idx);
+                },
+                Uniqueness::NonUnique => quote! {
+                    self.#index_name.entry(#field_value)
+                        .or_insert(::std::collections::BTreeSet::new())
+                        .insert(idx);
+                },
+            }
+        })
 }
 
 // For each indexed field generate a TokenStream
@@ -232,14 +252,11 @@ pub(crate) fn generate_inserts_for_entries(
 //     + If there are more than one indices in the container, remove idx from it
 //     + If there is exactly one index in the container, then the index has to be idx,
 //       remove the key from the lookup table
-pub(crate) fn generate_removes(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
-) -> Vec<::proc_macro2::TokenStream> {
+pub(crate) fn generate_removes(fields: &[IndexedField]) -> Vec<::proc_macro2::TokenStream> {
     fields
         .iter()
-        .map(|(f, idents, _ordering, uniqueness)| {
-            let field_name = &idents.name;
-            let field_name_string = stringify!(field_name);
+        .map(|(f, idents, _ordering, uniqueness, reality)| {
+            let field_name_string = idents.name.to_string();
             let error_msg = format!(
                 concat!(
                     "Internal invariants broken, ",
@@ -249,16 +266,18 @@ pub(crate) fn generate_removes(
             );
             let index_name = &idents.index_name;
             let field_type = &f.ty;
+            let field_value =
+                generate_field_value_clone_access(idents, *reality, &parse_quote! { elem_orig });
 
             match uniqueness {
                 Uniqueness::Unique => quote! {
-                    let _removed_elem = self.#index_name.remove::<#field_type>(&elem_orig.#field_name);
+                    let _removed_elem = self.#index_name.remove::<#field_type>(&#field_value);
                 },
                 Uniqueness::NonUnique => quote! {
-                    let key_to_remove = &elem_orig.#field_name;
+                    let key_to_remove = &#field_value;
                     if let Some(elems) = self.#index_name.get_mut::<#field_type>(key_to_remove) {
                         if elems.len() > 1 {
-                            if !elems.remove::<usize>(&idx){
+                            if !elems.remove::<usize>(&idx) {
                                 panic!(#error_msg);
                             }
                         } else {
@@ -272,20 +291,43 @@ pub(crate) fn generate_removes(
         .collect()
 }
 
+pub(crate) fn generate_field_value_clone_access(
+    idents: &FieldIdents,
+    reality: Reality,
+    alias: &Ident,
+) -> ::proc_macro2::TokenStream {
+    let field_name = &idents.name;
+    match reality {
+        Reality::Real => quote! { #alias.#field_name.clone() },
+        Reality::Synthetic => quote! { #alias.#field_name() },
+    }
+}
+
+pub(crate) fn generate_field_value_nonclone_access(
+    idents: &FieldIdents,
+    reality: Reality,
+    alias: &Ident,
+) -> ::proc_macro2::TokenStream {
+    let field_name = &idents.name;
+    match reality {
+        Reality::Real => quote! { #alias.#field_name },
+        Reality::Synthetic => quote! { #alias.#field_name() },
+    }
+}
+
 // For each indexed field generate a TokenStream representing the clone the original value,
 //   so that we can compare after the modify is applied and adjust lookup tables as necessary
-pub(crate) fn generate_pre_modifies(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+pub(crate) fn generate_pre_modifies<'a>(
+    fields: impl IntoIterator<Item = &'a IndexedField>,
 ) -> Vec<::proc_macro2::TokenStream> {
     fields
-        .iter()
-        .map(|(_f, idents, _, _)| {
-            let field_name = &idents.name;
+        .into_iter()
+        .map(|(_, idents, _, _, reality)| {
+            let field_value =
+                generate_field_value_clone_access(idents, *reality, &parse_quote! { elem });
             let orig_ident = &idents.cloned_name;
 
-            quote! {
-                let #orig_ident = elem.#field_name.clone();
-            }
+            quote! { let #orig_ident = #field_value; }
         })
         .collect::<Vec<_>>()
 }
@@ -302,12 +344,13 @@ pub(crate) fn generate_pre_modifies(
 //   - When the field is non-unique, remove idx from the container associated with the old key
 //     + if the container is empty after removal, remove the old key, and insert idx to the new key
 //       (create a new container if necessary)
-pub(crate) fn generate_post_modifies(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+pub(crate) fn generate_post_modifies<'a>(
+    fields: impl IntoIterator<Item = &'a IndexedField>,
 ) -> Vec<::proc_macro2::TokenStream> {
-    fields.iter().map(|(f, idents, _ordering, uniqueness)| {
-        let field_name = &idents.name;
-        let field_name_string = stringify!(field_name);
+    fields.into_iter().map(|(f, idents, _ordering, uniqueness, reality)| {
+        let field_value = generate_field_value_clone_access(idents, *reality, &parse_quote! { elem });
+        let field_value_ref = generate_field_value_nonclone_access(idents, *reality, &parse_quote! { elem });
+        let field_name_string = idents.name.to_string();
         let orig_ident = &idents.cloned_name;
         let index_name = &idents.index_name;
         let field_type = &f.ty;
@@ -321,9 +364,9 @@ pub(crate) fn generate_post_modifies(
 
         match uniqueness {
             Uniqueness::Unique => quote! {
-                if elem.#field_name != #orig_ident {
+                if #field_value_ref != #orig_ident {
                     let idx = self.#index_name.remove::<#field_type>(&#orig_ident).expect(#error_msg);
-                    let orig_elem_idx = self.#index_name.insert(elem.#field_name.clone(), idx);
+                    let orig_elem_idx = self.#index_name.insert(#field_value, idx);
                     if orig_elem_idx.is_some() {
                         panic!(
                             "Unable to insert element, uniqueness constraint violated on field '{}'",
@@ -333,7 +376,7 @@ pub(crate) fn generate_post_modifies(
                 }
             },
             Uniqueness::NonUnique => quote! {
-                if elem.#field_name != #orig_ident {
+                if #field_value_ref != #orig_ident {
                     let idxs = self.#index_name.get_mut::<#field_type>(&#orig_ident).expect(#error_msg);
                     if idxs.len() > 1 {
                         if !(idxs.remove::<usize>(&idx)) {
@@ -342,7 +385,7 @@ pub(crate) fn generate_post_modifies(
                     } else {
                         self.#index_name.remove::<#field_type>(&#orig_ident);
                     }
-                    self.#index_name.entry(elem.#field_name.clone())
+                    self.#index_name.entry(#field_value)
                         .or_insert(::std::collections::BTreeSet::new())
                         .insert(idx);
                 }
@@ -352,23 +395,25 @@ pub(crate) fn generate_post_modifies(
 }
 
 pub(crate) fn generate_clears(
-    fields: &[(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &[IndexedField],
 ) -> impl Iterator<Item = ::proc_macro2::TokenStream> + '_ {
-    fields.iter().map(|(_f, idents, _ordering, _uniqueness)| {
-        let index_name = &idents.index_name;
+    fields
+        .iter()
+        .map(|(_f, idents, _ordering, _uniqueness, _reality)| {
+            let index_name = &idents.index_name;
 
-        quote! {
-            self.#index_name.clear();
-        }
-    })
+            quote! {
+                self.#index_name.clear();
+            }
+        })
 }
 
 // TokenStream representing the keys_ accessor for possible values of this field.
 fn generate_field_key_getter(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
 ) -> proc_macro2::TokenStream {
     let getter_name = format_ident!("keys_{}", &field_idents.name);
     let index_name = &field_idents.index_name;
@@ -378,8 +423,12 @@ fn generate_field_key_getter(
     // TokenStream representing the actual type of the iterator
     let iter_type = match uniqueness {
         Uniqueness::Unique => match ordering {
-            Ordering::Hashed => quote! {::std::collections::hash_map::Keys<'__mim_iter_lifetime, #field_type, usize>},
-            Ordering::Ordered => quote! {::std::collections::btree_map::Keys<'__mim_iter_lifetime, #field_type, usize>},
+            Ordering::Hashed => {
+                quote! {::std::collections::hash_map::Keys<'__mim_iter_lifetime, #field_type, usize>}
+            }
+            Ordering::Ordered => {
+                quote! {::std::collections::btree_map::Keys<'__mim_iter_lifetime, #field_type, usize>}
+            }
         },
         Uniqueness::NonUnique => match ordering {
             Ordering::Hashed => {
@@ -404,8 +453,8 @@ fn generate_field_getter(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
     element_name: &Ident,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     generics: &Generics,
     iter_generics: &Generics,
 ) -> proc_macro2::TokenStream {
@@ -453,8 +502,8 @@ fn generate_field_getter(
 fn generate_field_mut_getter(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     unindexed_types: &[&Type],
     unindexed_idents: &[&Ident],
 ) -> proc_macro2::TokenStream {
@@ -536,8 +585,8 @@ fn generate_field_remover(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
     element_name: &Ident,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     removes: &[proc_macro2::TokenStream],
     generics: &Generics,
 ) -> proc_macro2::TokenStream {
@@ -601,10 +650,12 @@ fn generate_field_updater(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
     element_name: &Ident,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     unindexed_types: &[&Type],
     unindexed_idents: &[&Ident],
+    updater_pre_modifies: &[proc_macro2::TokenStream],
+    updater_post_modifies: &[proc_macro2::TokenStream],
     generics: &Generics,
 ) -> proc_macro2::TokenStream {
     let updater_name = format_ident!("update_by_{}", &field_idents.name);
@@ -636,7 +687,9 @@ fn generate_field_updater(
             {
                 let idx = *self.#index_name.get(key)?;
                 let elem = &mut self._store[idx];
+                #(#updater_pre_modifies)*
                 f(#(&mut elem.#unindexed_idents,)*);
+                #(#updater_post_modifies)*
                 Some(elem)
             }
         },
@@ -657,14 +710,16 @@ fn generate_field_updater(
 
                 // Two-pass approach to satisfy the borrow checker and avoid aliasing:
                 // 1) clone indices to a Vec so we have a stable snapshot even if the index
-                //    structure changes (it shouldn't for update_by_, but this is cheap and safe),
+                //    structure changes (e.g. a synthetic index keyed on the updated fields),
                 // 2) mutate each target via get_mut,
                 // 3) collect & references to return in a second pass.
                 let targets: ::std::vec::Vec<usize> = idxs_ref.iter().copied().collect();
 
                 for &idx in &targets {
                     if let Some(elem) = self._store.get_mut(idx) {
-                        f(#(&mut elem.#unindexed_idents,)*)
+                        #(#updater_pre_modifies)*
+                        f(#(&mut elem.#unindexed_idents,)*);
+                        #(#updater_post_modifies)*
                     } else {
                         panic!(
                             "Internal invariants broken, unable to find element at index {} in store despite being present in index '{}'",
@@ -695,8 +750,8 @@ fn generate_field_modifier(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
     element_name: &Ident,
-    ordering: &Ordering,
-    uniqueness: &Uniqueness,
+    ordering: Ordering,
+    uniqueness: Uniqueness,
     pre_modifies: &[proc_macro2::TokenStream],
     post_modifies: &[proc_macro2::TokenStream],
     generics: &Generics,
@@ -785,7 +840,7 @@ fn generate_field_modifier(
 fn generate_field_iter_getter(
     field_idents: &FieldIdents,
     field_info: &FieldInfo,
-    ordering: &Ordering,
+    ordering: Ordering,
     iter_generics: &Generics,
 ) -> proc_macro2::TokenStream {
     let iter_getter_name = format_ident!("iter_by_{}", &field_idents.name);
@@ -863,27 +918,29 @@ pub(crate) fn generate_iter_mut(
 //   for the underlying storage via that field's lookup table.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn generate_accessors<'a>(
-    indexed_fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
+    indexed_fields: &'a [IndexedField],
     unindexed_types: &'a [&Type],
     unindexed_idents: &'a [&Ident],
     element_name: &'a proc_macro2::Ident,
     removes: &'a [proc_macro2::TokenStream],
     pre_modifies: &'a [proc_macro2::TokenStream],
     post_modifies: &'a [proc_macro2::TokenStream],
+    updater_pre_modifies: &'a [proc_macro2::TokenStream],
+    updater_post_modifies: &'a [proc_macro2::TokenStream],
     generics: &'a Generics,
     iter_generics: &'a Generics,
-    extra_attrs: &'a ExtraAttributes,
 ) -> impl Iterator<Item = proc_macro2::TokenStream> + 'a {
     indexed_fields
         .iter()
-        .map(move |(f, idents, ordering, uniqueness)| {
+        .map(move |(f, idents, ordering, uniqueness, _reality)| {
+            let (ordering, uniqueness) = (*ordering, *uniqueness);
             let field_info = FieldInfo {
                 vis: &f.vis,
                 ty: &f.ty,
                 str: &idents.name.to_string(),
             };
 
-            let getter = generate_field_getter(
+            let field_getter = generate_field_getter(
                 idents,
                 &field_info,
                 element_name,
@@ -893,7 +950,7 @@ pub(crate) fn generate_accessors<'a>(
                 iter_generics,
             );
 
-            let mut_getter = generate_field_mut_getter(
+            let field_mut_getter = generate_field_mut_getter(
                 idents,
                 &field_info,
                 ordering,
@@ -902,7 +959,7 @@ pub(crate) fn generate_accessors<'a>(
                 unindexed_idents,
             );
 
-            let remover = generate_field_remover(
+            let field_remover = generate_field_remover(
                 idents,
                 &field_info,
                 element_name,
@@ -912,7 +969,7 @@ pub(crate) fn generate_accessors<'a>(
                 generics,
             );
 
-            let updater = generate_field_updater(
+            let field_updater = generate_field_updater(
                 idents,
                 &field_info,
                 element_name,
@@ -920,10 +977,12 @@ pub(crate) fn generate_accessors<'a>(
                 uniqueness,
                 unindexed_types,
                 unindexed_idents,
+                updater_pre_modifies,
+                updater_post_modifies,
                 generics,
             );
 
-            let modifier = generate_field_modifier(
+            let field_modifier = generate_field_modifier(
                 idents,
                 &field_info,
                 element_name,
@@ -934,12 +993,7 @@ pub(crate) fn generate_accessors<'a>(
                 generics,
             );
 
-            let keyer = generate_field_key_getter(
-                idents,
-                &field_info,
-                ordering,
-                uniqueness,
-            );
+            let field_keyer = generate_field_key_getter(idents, &field_info, ordering, uniqueness);
 
             let iter_getter =
                 generate_field_iter_getter(idents, &field_info, ordering, iter_generics);
@@ -947,19 +1001,19 @@ pub(crate) fn generate_accessors<'a>(
             // Put all these TokenStreams together, and put a TokenStream representing the iter_by_ accessor
             //   on the end.
             quote! {
-                #getter
+                #field_getter
 
-                #mut_getter
+                #field_mut_getter
 
-                #remover
+                #field_remover
 
-                #modifier
+                #field_modifier
 
-                #updater
+                #field_updater
 
                 #iter_getter
 
-                #keyer
+                #field_keyer
             }
         })
 }
@@ -968,7 +1022,7 @@ pub(crate) fn generate_accessors<'a>(
 //   via that field,
 // accessing only the elements that are in a particular index bucket.
 pub(crate) fn generate_iterators_for_filtering<'a>(
-    fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &'a [IndexedField],
     element_name: &'a proc_macro2::Ident,
     generics: &'a Generics,
     iter_generics: &'a Generics,
@@ -976,15 +1030,9 @@ pub(crate) fn generate_iterators_for_filtering<'a>(
     let (_, element_types, _) = generics.split_for_impl();
     let (iter_impls, iter_types, iter_where_clause) = iter_generics.split_for_impl();
 
-    fields.iter().filter_map(move |(f, idents, ordering, uniqueness)| {
-        let field_name = &idents.name;
+    fields.iter().filter_map(move |(f, idents, _ordering, uniqueness, _reality)| {
         let field_vis = &f.vis;
-        let field_name_string = field_name.to_string();
-        let error_msg = format!(
-            "Internal invariants broken, found empty slice in non_unique index '{field_name_string}'"
-        );
         let iter_name = &idents.iter_selected_name;
-        let ty = &f.ty;
 
         match uniqueness {
             Uniqueness::Unique => return None,
@@ -1024,7 +1072,7 @@ pub(crate) fn generate_iterators_for_filtering<'a>(
 //   via that field,
 // such that the elements are accessed in an order defined by the index rather than the backing storage.
 pub(crate) fn generate_iterators_for_order<'a>(
-    fields: &'a [(Field, FieldIdents, Ordering, Uniqueness)],
+    fields: &'a [IndexedField],
     element_name: &'a proc_macro2::Ident,
     generics: &'a Generics,
     iter_generics: &'a Generics,
@@ -1032,10 +1080,9 @@ pub(crate) fn generate_iterators_for_order<'a>(
     let (_, element_types, _) = generics.split_for_impl();
     let (iter_impls, iter_types, iter_where_clause) = iter_generics.split_for_impl();
 
-    fields.iter().map(move |(f, idents, ordering, uniqueness)| {
-        let field_name = &idents.name;
+    fields.iter().map(move |(f, idents, ordering, uniqueness, _reality)| {
         let field_vis = &f.vis;
-        let field_name_string = field_name.to_string();
+        let field_name_string = idents.name.to_string();
         let error_msg = format!(
             "Internal invariants broken, found empty slice in non_unique index '{field_name_string}'"
         );
@@ -1150,6 +1197,25 @@ pub(crate) fn generate_iterators_for_order<'a>(
     })
 }
 
+// Method returning the mutable iterator. Omitted when synthetic indexes exist,
+// since their keys may depend on the unindexed fields this iterator yields as &mut.
+pub(crate) fn generate_iter_mut_method(
+    iter_mut_name: &proc_macro2::Ident,
+    element_vis: &syn::Visibility,
+    iter_generics: &Generics,
+) -> proc_macro2::TokenStream {
+    let (_, iter_types, _) = iter_generics.split_for_impl();
+    quote! {
+        /// SAFETY:
+        /// It is safe to mutate the non-indexed fields,
+        /// however mutating any of the indexed fields will break the internal invariants.
+        /// If the indexed fields need to be changed, the modify() method must be used.
+        #element_vis fn iter_mut<'__mim_iter_lifetime>(&'__mim_iter_lifetime mut self) -> #iter_mut_name #iter_types {
+            #iter_mut_name(self._store.iter_mut())
+        }
+    }
+}
+
 // Build the final output using quasi-quoting
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn generate_expanded(
@@ -1169,13 +1235,11 @@ pub(crate) fn generate_expanded(
     lookup_table_fields_default: impl Iterator<Item = proc_macro2::TokenStream>,
     lookup_table_fields_shrink: impl Iterator<Item = proc_macro2::TokenStream>,
     lookup_table_fields_reserve: impl Iterator<Item = proc_macro2::TokenStream>,
-    iter_mut_name: &proc_macro2::Ident,
-    iter_mut: proc_macro2::TokenStream,
-    iter_generics: &Generics,
+    iter_mut_method: &proc_macro2::TokenStream,
+    iter_mut: &proc_macro2::TokenStream,
 ) -> proc_macro2::TokenStream {
     let derives = &extra_attrs.derives;
     let (impls, types, where_clause) = generics.split_for_impl();
-    let (_, iter_types, _) = iter_generics.split_for_impl();
 
     let foreign_iter_type = Ident::new("__ForeignIter", proc_macro2::Span::call_site());
 
@@ -1264,13 +1328,7 @@ pub(crate) fn generate_expanded(
                 self._store.iter()
             }
 
-            /// SAFETY:
-            /// It is safe to mutate the non-indexed fields,
-            /// however mutating any of the indexed fields will break the internal invariants.
-            /// If the indexed fields need to be changed, the modify() method must be used.
-            #element_vis fn iter_mut<'__mim_iter_lifetime>(&'__mim_iter_lifetime mut self) -> #iter_mut_name #iter_types {
-                #iter_mut_name(self._store.iter_mut())
-            }
+            #iter_mut_method
 
             #(#accessors)*
         }

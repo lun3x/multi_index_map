@@ -1,0 +1,14 @@
+error[E0599]: no method named `iter_mut` found for struct `MultiIndexElementMap` in the current scope
+  --> tests/ui/synthetic_no_iter_mut.rs:19:17
+   |
+ 3 | #[derive(MultiIndexMap)]
+   |          ------------- method `iter_mut` not found for this struct
+...
+19 |     let _ = map.iter_mut();
+   |                 ^^^^^^^^
+   |
+help: there is a method `iter` with a similar name
+   |
+19 -     let _ = map.iter_mut();
+19 +     let _ = map.iter();
+   |

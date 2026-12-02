@@ -12,13 +12,18 @@ mod private_module;
 #[manyhow]
 #[proc_macro_derive(
     MultiIndexMap,
-    attributes(multi_index, multi_index_derive, multi_index_hash)
+    attributes(
+        multi_index,
+        multi_index_derive,
+        multi_index_hash,
+        multi_index_synthetic
+    )
 )]
 pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro::TokenStream> {
     // Parse the input tokens into a syntax tree.
     let input = syn::parse(input)?;
 
-    let mut extra_attrs = index_attributes::get_extra_attributes(&input)?;
+    let mut extra_attrs = index_attributes::ExtraAttributes::from_derive_input(&input)?;
 
     // Extract the struct fields if we are parsing a struct,
     // otherwise throw an error as we do not support Enums or Unions.
@@ -50,6 +55,21 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         .into_iter()
         .partition(|(_, index_kind)| index_kind.is_some());
 
+    let indexed_fields = {
+        let mut indexed_fields = indexed_fields;
+        extra_attrs
+            .synthetics
+            .iter()
+            .for_each(|((ordering, uniqueness), fields)| {
+                indexed_fields.extend(fields.iter().cloned().map(|f| {
+                    let index_kind =
+                        Some((*ordering, *uniqueness, index_attributes::Reality::Synthetic));
+                    (f, index_kind)
+                }));
+            });
+        indexed_fields
+    };
+
     let element_name = &input.ident;
 
     let map_name = format_ident!("MultiIndex{}Map", element_name);
@@ -62,7 +82,7 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
     let mut indexed_fields = indexed_fields
         .into_iter()
         .map(|(field, kind)| -> syn::Result<_> {
-            let (ordering, uniqueness) = kind.ok_or_else(|| {
+            let (ordering, uniqueness, reality) = kind.ok_or_else(|| {
                 error_message!("Internal logic broken, all indexed fields should have a kind")
             })?;
 
@@ -88,7 +108,7 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
                 ),
             };
 
-            syn::Result::Ok((field, idents, ordering, uniqueness))
+            syn::Result::Ok((field, idents, ordering, uniqueness, reality))
         })
         .collect::<syn::Result<Vec<_>>>()?;
 
@@ -97,10 +117,21 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         .map(|(field, _)| field)
         .collect::<Vec<_>>();
 
+    // Synthetic keys may be derived from unindexed fields, which iter_mut hands out
+    // as &mut without index maintenance, so iter_mut is not generated for them.
+    let has_synthetic = indexed_fields
+        .iter()
+        .any(|(_, _, _, _, reality)| matches!(reality, index_attributes::Reality::Synthetic));
+    let iter_mut_export = if has_synthetic {
+        quote! {}
+    } else {
+        quote! { , #iter_mut_name }
+    };
+
     // Re-export each generated type with its original visibility. The internal
     // declarations and methods retain the same accessible scope one level down.
     let element_vis = &input.vis;
-    let iterator_exports = indexed_fields.iter().map(|(field, idents, _, _)| {
+    let iterator_exports = indexed_fields.iter().map(|(field, idents, _, _, _)| {
         let vis = &field.vis;
         let iter_name = &idents.iter_all_name;
         quote! {
@@ -110,7 +141,7 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
     });
     let exports = quote! {
         #[allow(unused_imports)]
-        #element_vis use self::#module_name::{#map_name, #iter_mut_name};
+        #element_vis use self::#module_name::{#map_name #iter_mut_export};
         #(#iterator_exports)*
     };
 
@@ -119,7 +150,7 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
     let mut parent_scope = private_module::ParentScope::default();
     parent_scope.visit_generics_mut(&mut generics);
     parent_scope.visit_path_mut(&mut extra_attrs.hasher);
-    for (field, _, _, _) in &mut indexed_fields {
+    for (field, _, _, _, _) in &mut indexed_fields {
         field.vis = private_module::visibility_in_child(&field.vis);
         parent_scope.visit_type_mut(&mut field.ty);
     }
@@ -147,6 +178,17 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
 
     let post_modifies = generators::generate_post_modifies(&indexed_fields);
 
+    // update_by_ only mutates unindexed fields, so only synthetic indexes (which may
+    // derive their keys from unindexed fields) need index maintenance there.
+    let synthetic_fields = || {
+        indexed_fields
+            .iter()
+            .filter(|(_, _, _, _, reality)| matches!(reality, index_attributes::Reality::Synthetic))
+    };
+    let updater_pre_modifies = generators::generate_pre_modifies(synthetic_fields());
+
+    let updater_post_modifies = generators::generate_post_modifies(synthetic_fields());
+
     let clears = generators::generate_clears(&indexed_fields);
 
     let unindexed_types = unindexed_fields.iter().map(|f| &f.ty).collect::<Vec<_>>();
@@ -171,26 +213,42 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         &removes,
         &pre_modifies,
         &post_modifies,
+        &updater_pre_modifies,
+        &updater_post_modifies,
         &generics,
         &iter_generics,
-        &extra_attrs,
     );
 
-    let iterators_ordering =
-        generators::generate_iterators_for_order(&indexed_fields, element_name, &generics, &iter_generics);
-
-    let iterators_filtering =
-        generators::generate_iterators_for_filtering(&indexed_fields, element_name, &generics, &iter_generics);
-
-    let iter_mut = generate_iter_mut(
-        &iter_mut_name,
+    let iterators_ordering = generators::generate_iterators_for_order(
+        &indexed_fields,
         element_name,
-        &element_vis,
-        &unindexed_types,
-        &unindexed_idents,
         &generics,
         &iter_generics,
     );
+
+    let iterators_filtering = generators::generate_iterators_for_filtering(
+        &indexed_fields,
+        element_name,
+        &generics,
+        &iter_generics,
+    );
+
+    let (iter_mut, iter_mut_method) = if has_synthetic {
+        (quote! {}, quote! {})
+    } else {
+        (
+            generate_iter_mut(
+                &iter_mut_name,
+                element_name,
+                &element_vis,
+                &unindexed_types,
+                &unindexed_idents,
+                &generics,
+                &iter_generics,
+            ),
+            generators::generate_iter_mut_method(&iter_mut_name, &element_vis, &iter_generics),
+        )
+    };
 
     let expanded = generators::generate_expanded(
         &extra_attrs,
@@ -209,9 +267,8 @@ pub fn multi_index_map(input: proc_macro::TokenStream) -> syn::Result<proc_macro
         lookup_table_fields_default,
         lookup_table_fields_shrink,
         lookup_table_fields_reserve,
-        &iter_mut_name,
-        iter_mut,
-        &iter_generics,
+        &iter_mut_method,
+        &iter_mut,
     );
 
     // Hand the output tokens back to the compiler.
