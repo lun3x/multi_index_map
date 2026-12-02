@@ -31,19 +31,19 @@ macro_rules! elements {
                 map
             }
 
-            $($field_vis)* fn hashed_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapHashedUniqueIter<'_> {
+            $($field_vis)* fn hashed_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapHashedUniqueIterAll<'_> {
                 map.iter_by_hashed_unique()
             }
 
-            $($field_vis)* fn hashed_non_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapHashedNonUniqueIter<'_> {
+            $($field_vis)* fn hashed_non_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapHashedNonUniqueIterAll<'_> {
                 map.iter_by_hashed_non_unique()
             }
 
-            $($field_vis)* fn ordered_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapOrderedUniqueIter<'_> {
+            $($field_vis)* fn ordered_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapOrderedUniqueIterAll<'_> {
                 map.iter_by_ordered_unique()
             }
 
-            $($field_vis)* fn ordered_non_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapOrderedNonUniqueIter<'_> {
+            $($field_vis)* fn ordered_non_unique(map: &MultiIndexElementMap) -> MultiIndexElementMapOrderedNonUniqueIterAll<'_> {
                 map.iter_by_ordered_non_unique()
             }
 
@@ -68,15 +68,15 @@ macro_rules! check_access {
         assert_eq!(map.iter_by_hashed_non_unique().count(), 1);
         assert_eq!(map.iter_by_ordered_unique().count(), 1);
         assert_eq!(map.iter_by_ordered_non_unique().count(), 1);
-        let iter: $module::MultiIndexElementMapHashedUniqueIter<'_> = $module::hashed_unique(&map);
+        let iter: $module::MultiIndexElementMapHashedUniqueIterAll<'_> = $module::hashed_unique(&map);
         assert_eq!(iter.count(), 1);
-        let iter: $module::MultiIndexElementMapHashedNonUniqueIter<'_> =
+        let iter: $module::MultiIndexElementMapHashedNonUniqueIterAll<'_> =
             $module::hashed_non_unique(&map);
         assert_eq!(iter.count(), 1);
-        let iter: $module::MultiIndexElementMapOrderedUniqueIter<'_> =
+        let iter: $module::MultiIndexElementMapOrderedUniqueIterAll<'_> =
             $module::ordered_unique(&map);
         assert_eq!(iter.count(), 1);
-        let iter: $module::MultiIndexElementMapOrderedNonUniqueIter<'_> =
+        let iter: $module::MultiIndexElementMapOrderedNonUniqueIterAll<'_> =
             $module::ordered_non_unique(&map);
         assert_eq!(iter.count(), 1);
         let mut iter: $module::ElementIterMut<'_> = map.iter_mut();
@@ -112,9 +112,9 @@ mod scope {
 
 // Public indexed fields must allow their iterator types to be publicly re-exported.
 pub use public::{
-    Element, ElementIterMut, MultiIndexElementMap, MultiIndexElementMapHashedNonUniqueIter,
-    MultiIndexElementMapHashedUniqueIter, MultiIndexElementMapOrderedNonUniqueIter,
-    MultiIndexElementMapOrderedUniqueIter,
+    Element, ElementIterMut, MultiIndexElementMap, MultiIndexElementMapHashedNonUniqueIterAll,
+    MultiIndexElementMapHashedUniqueIterAll, MultiIndexElementMapOrderedNonUniqueIterAll,
+    MultiIndexElementMapOrderedUniqueIterAll,
 };
 
 fn main() {

@@ -42,7 +42,7 @@ fn default_indexes_use_standard_library_hasher() {
         }
 
         assert_eq!(map.get_by_id(&key(1)).unwrap().id.value, 1);
-        assert_eq!(map.get_by_group(&key(10)).len(), 2);
+        assert_eq!(map.get_by_group(&key(10)).collect::<Vec<_>>().len(), 2);
         assert_eq!(map.remove_by_group(&key(10)).len(), 2);
         assert!(map.is_empty());
     }
@@ -88,15 +88,15 @@ fn custom_hasher_is_used_for_unique_and_non_unique_indexes() {
         }
 
         assert_eq!(map.get_by_id(&key(2)).unwrap().group.value, 10);
-        assert_eq!(map.get_by_group(&key(10)).len(), 2);
-        assert_eq!(map.get_by_group(&key(20)).len(), 1);
+        assert_eq!(map.get_by_group(&key(10)).collect::<Vec<_>>().len(), 2);
+        assert_eq!(map.get_by_group(&key(20)).collect::<Vec<_>>().len(), 1);
         assert!(map
             .try_insert(CustomElement {
                 id: key(1),
                 group: key(30),
             })
             .is_err());
-        assert!(map.get_by_group(&key(30)).is_empty());
+        assert!(map.get_by_group(&key(30)).collect::<Vec<_>>().is_empty());
         assert_eq!(map.remove_by_group(&key(10)).len(), 2);
         assert_eq!(map.get_by_id(&key(3)).unwrap().group.value, 20);
         assert_eq!(map.len(), 1);

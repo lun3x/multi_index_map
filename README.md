@@ -147,8 +147,10 @@ For `hashed_unique` and `hashed_non_unique` a `HashMap` is used, for `ordered_un
 * When removing an element for a given key, we do the same, but we then must also remove keys from all the other lookup tables before returning the element.
 * When iterating over an index, we use the default iterators for the lookup table, then simply retrieve the element at the given index in the backing store.
 * When updating un-indexed fields, we lookup the element(s) through the given key, then apply the closure to modify just the unindexed fields in-place.
+If any synthetic index is derived from those fields, its keys are re-computed and the index is updated as in `modify_by_`.
 We then return a reference to the modified element(s).
 If the key doesn't match, the closure won't be applied, and Option::None will be returned.
+* `iter_mut` is not generated for structs with synthetic indexes, because its unindexed fields can be mutated without index maintenance and a synthetic key may depend on them. Use `update_by_` or `modify_by_` instead.
 * When modifying indexed fields of an element, we do the same process, but the closure takes a mutable reference to the whole element.
 Any fields, indexed and un-indexed can be modified.
 We must then update all the lookup tables to account for any changes to indexed fields, so this is slower than an un-indexed update.
